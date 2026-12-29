@@ -1,0 +1,45 @@
+name: net
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ['chay.py', 'lib.py', '.github/workflows/net.yml'] }
+permissions: { contents: write }
+concurrency: { group: net, cancel-in-progress: true }
+env: { GH_TOKEN: '${{ github.token }}', TAG: '953cdf53' }
+jobs:
+  # goi goc dua len bang cac phan nho o nhanh goc, ghep lai thanh mot file de tai
+  goc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx bando.dat && exit 0
+          git clone -q --depth 1 -b goc "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" g && cat g/b.* > bando.dat && sha256sum -c g/sum
+          gh release create "$TAG" bando.dat -R "$GITHUB_REPOSITORY" --title 1 --notes ""
+  chia:
+    needs: goc
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy: { fail-fast: false, matrix: { i: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy pillow opencv-python-headless && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - run: |
+          mkdir nang; for f in realesr-general-x4v3 realesr-general-wdn-x4v3; do curl -sfL --retry 5 -o nang/$f.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/$f.pth; done
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p bando.dat && python chay.py tach bando.dat goc && rm bando.dat
+      - run: python -u chay.py phan goc/Data/Resources ${{ matrix.i }} 20 ra
+      - uses: actions/upload-artifact@v4
+        with: { name: 'p${{ matrix.i }}', path: ra, retention-days: 1, compression-level: 0 }
+  gop:
+    needs: chia
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q --break-system-packages numpy pillow opencv-python-headless
+      - run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p bando.dat && python3 chay.py tach bando.dat goc && rm bando.dat
+      - uses: actions/download-artifact@v4
+        with: { path: phan }
+      - run: python3 chay.py gop goc/Data/Resources phan net.dat && mv net.dat.id net.txt && ls -la net.*
+      - run: gh release upload "$TAG" net.dat net.txt --clobber -R "$GITHUB_REPOSITORY"
